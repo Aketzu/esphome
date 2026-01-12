@@ -5,6 +5,11 @@ from esphome.components import i2c, sensirion_common, sensor
 import esphome.config_validation as cv
 from esphome.const import (
     CONF_ALGORITHM_TUNING,
+    CONF_ALTITUDE_COMPENSATION,
+    CONF_AMBIENT_PRESSURE_COMPENSATION,
+    CONF_AMBIENT_PRESSURE_COMPENSATION_SOURCE,
+    CONF_AUTOMATIC_SELF_CALIBRATION,
+    CONF_CO2,
     CONF_GAIN_FACTOR,
     CONF_GATING_MAX_DURATION_MINUTES,
     CONF_HUMIDITY,
@@ -12,6 +17,7 @@ from esphome.const import (
     CONF_INDEX_OFFSET,
     CONF_LEARNING_TIME_GAIN_HOURS,
     CONF_LEARNING_TIME_OFFSET_HOURS,
+    CONF_MODEL,
     CONF_NORMALIZED_OFFSET_SLOPE,
     CONF_NOX,
     CONF_OFFSET,
@@ -24,25 +30,29 @@ from esphome.const import (
     CONF_TEMPERATURE,
     CONF_TEMPERATURE_COMPENSATION,
     CONF_TIME_CONSTANT,
+    CONF_VALUE,
     CONF_VOC,
-    CONF_VOC_BASELINE,
     DEVICE_CLASS_AQI,
+    DEVICE_CLASS_CARBON_DIOXIDE,
     DEVICE_CLASS_HUMIDITY,
     DEVICE_CLASS_PM1,
     DEVICE_CLASS_PM10,
     DEVICE_CLASS_PM25,
     DEVICE_CLASS_TEMPERATURE,
     ICON_CHEMICAL_WEAPON,
+    ICON_MOLECULE_CO2,
     ICON_RADIATOR,
     ICON_THERMOMETER,
     ICON_WATER_PERCENT,
     STATE_CLASS_MEASUREMENT,
     UNIT_CELSIUS,
     UNIT_MICROGRAMS_PER_CUBIC_METER,
+    UNIT_PARTS_PER_BILLION,
+    UNIT_PARTS_PER_MILLION,
     UNIT_PERCENT,
 )
 
-CODEOWNERS = ["@martgras"]
+CODEOWNERS = ["@martgras", "@mikelawrence"]
 DEPENDENCIES = ["i2c"]
 AUTO_LOAD = ["sensirion_common"]
 
@@ -50,14 +60,46 @@ sen5x_ns = cg.esphome_ns.namespace("sen5x")
 SEN5XComponent = sen5x_ns.class_(
     "SEN5XComponent", cg.PollingComponent, sensirion_common.SensirionI2CDevice
 )
+Sen5xModel = sen5x_ns.enum("Sen5xModel")
 RhtAccelerationMode = sen5x_ns.enum("RhtAccelerationMode")
+
 
 CONF_ACCELERATION_MODE = "acceleration_mode"
 CONF_AUTO_CLEANING_INTERVAL = "auto_cleaning_interval"
-
+CONF_HCHO = "hcho"
+ICON_MOLECULE = "mdi:molecule"
 
 # Actions
-StartFanAction = sen5x_ns.class_("StartFanAction", automation.Action)
+StartFanCleaningAction = sen5x_ns.class_("StartFanCleaningAction", automation.Action)
+ActivateHeaterAction = sen5x_ns.class_("ActivateHeaterAction", automation.Action)
+PerformForcedCo2CalibrationAction = sen5x_ns.class_(
+    "PerformForcedCo2CalibrationAction", automation.Action
+)
+SetAmbientPressureCompensationAction = sen5x_ns.class_(
+    "SetAmbientPressureCompensationAction", automation.Action
+)
+
+MODEL_SEN50 = "SEN50"
+MODEL_SEN54 = "SEN54"
+MODEL_SEN55 = "SEN55"
+MODEL_SEN62 = "SEN62"
+MODEL_SEN63C = "SEN63C"
+MODEL_SEN65 = "SEN65"
+MODEL_SEN66 = "SEN66"
+MODEL_SEN68 = "SEN68"
+MODEL_SEN69C = "SEN69C"
+
+SEN5X_MODELS = {
+    MODEL_SEN50: Sen5xModel.SEN50,
+    MODEL_SEN54: Sen5xModel.SEN54,
+    MODEL_SEN55: Sen5xModel.SEN55,
+    MODEL_SEN62: Sen5xModel.SEN62,
+    MODEL_SEN63C: Sen5xModel.SEN63C,
+    MODEL_SEN65: Sen5xModel.SEN65,
+    MODEL_SEN66: Sen5xModel.SEN66,
+    MODEL_SEN68: Sen5xModel.SEN68,
+    MODEL_SEN69C: Sen5xModel.SEN69C,
+}
 
 ACCELERATION_MODES = {
     "low": RhtAccelerationMode.LOW_ACCELERATION,
@@ -116,10 +158,29 @@ def float_previously_pct(value):
     return value
 
 
+GROUP_COMPENSATION = "Compensation Group: 'altitude_compensation' and 'ambient_pressure_compensation_source'"
+
 CONFIG_SCHEMA = (
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(SEN5XComponent),
+            cv.Required(CONF_MODEL): cv.enum(SEN5X_MODELS, upper=True),
+            cv.Optional(CONF_ACCELERATION_MODE): cv.enum(ACCELERATION_MODES),
+            cv.Optional(CONF_AUTO_CLEANING_INTERVAL): cv.update_interval,
+            cv.Optional(CONF_STORE_BASELINE): cv.boolean,
+            cv.Optional(CONF_TEMPERATURE_COMPENSATION): cv.Schema(
+                {
+                    cv.Optional(CONF_OFFSET, default=0): cv.float_range(
+                        min=-100.0, max=100.0
+                    ),
+                    cv.Optional(
+                        CONF_NORMALIZED_OFFSET_SLOPE, default=0
+                    ): cv.float_range(min=-3.0, max=3.0),
+                    cv.Optional(CONF_TIME_CONSTANT, default=0): cv.int_range(
+                        min=0, max=65535
+                    ),
+                }
+            ),
             cv.Optional(CONF_PM_1_0): sensor.sensor_schema(
                 unit_of_measurement=UNIT_MICROGRAMS_PER_CUBIC_METER,
                 icon=ICON_CHEMICAL_WEAPON,
@@ -147,7 +208,6 @@ CONFIG_SCHEMA = (
                 device_class=DEVICE_CLASS_PM10,
                 state_class=STATE_CLASS_MEASUREMENT,
             ),
-            cv.Optional(CONF_AUTO_CLEANING_INTERVAL): cv.update_interval,
             cv.Optional(CONF_VOC): _gas_sensor(
                 index_offset=100,
                 learning_time_offset=12,
@@ -164,8 +224,34 @@ CONFIG_SCHEMA = (
                 std_initial=50,
                 gain_factor=230,
             ),
-            cv.Optional(CONF_STORE_BASELINE, default=True): cv.boolean,
-            cv.Optional(CONF_VOC_BASELINE): cv.hex_uint16_t,
+            cv.Optional(CONF_CO2): sensor.sensor_schema(
+                unit_of_measurement=UNIT_PARTS_PER_MILLION,
+                icon=ICON_MOLECULE_CO2,
+                accuracy_decimals=0,
+                device_class=DEVICE_CLASS_CARBON_DIOXIDE,
+                state_class=STATE_CLASS_MEASUREMENT,
+            ).extend(
+                cv.Schema(
+                    {
+                        cv.Optional(
+                            CONF_AUTOMATIC_SELF_CALIBRATION, default=True
+                        ): cv.boolean,
+                        cv.Exclusive(
+                            CONF_ALTITUDE_COMPENSATION, GROUP_COMPENSATION
+                        ): cv.int_range(min=0, max=3000),
+                        cv.Exclusive(
+                            CONF_AMBIENT_PRESSURE_COMPENSATION_SOURCE,
+                            GROUP_COMPENSATION,
+                        ): cv.use_id(sensor.Sensor),
+                    }
+                )
+            ),
+            cv.Optional(CONF_HCHO): sensor.sensor_schema(
+                unit_of_measurement=UNIT_PARTS_PER_BILLION,
+                icon=ICON_MOLECULE,
+                accuracy_decimals=1,
+                state_class=STATE_CLASS_MEASUREMENT,
+            ),
             cv.Optional(CONF_TEMPERATURE): sensor.sensor_schema(
                 unit_of_measurement=UNIT_CELSIUS,
                 icon=ICON_THERMOMETER,
@@ -180,16 +266,6 @@ CONFIG_SCHEMA = (
                 device_class=DEVICE_CLASS_HUMIDITY,
                 state_class=STATE_CLASS_MEASUREMENT,
             ),
-            cv.Optional(CONF_TEMPERATURE_COMPENSATION): cv.Schema(
-                {
-                    cv.Optional(CONF_OFFSET, default=0): cv.float_,
-                    cv.Optional(CONF_NORMALIZED_OFFSET_SLOPE, default=0): cv.All(
-                        float_previously_pct, cv.float_
-                    ),
-                    cv.Optional(CONF_TIME_CONSTANT, default=0): cv.int_,
-                }
-            ),
-            cv.Optional(CONF_ACCELERATION_MODE): cv.enum(ACCELERATION_MODES),
         }
     )
     .extend(cv.polling_component_schema("60s"))
@@ -205,12 +281,92 @@ SENSOR_MAP = {
     CONF_NOX: "set_nox_sensor",
     CONF_TEMPERATURE: "set_temperature_sensor",
     CONF_HUMIDITY: "set_humidity_sensor",
+    CONF_CO2: "set_co2_sensor",
+    CONF_HCHO: "set_hcho_sensor",
 }
 
 SETTING_MAP = {
+    CONF_MODEL: "set_model",
     CONF_AUTO_CLEANING_INTERVAL: "set_auto_cleaning_interval",
     CONF_ACCELERATION_MODE: "set_acceleration_mode",
 }
+
+CO2_SETTING_MAP = {
+    CONF_AUTOMATIC_SELF_CALIBRATION: "set_automatic_self_calibration",
+    CONF_ALTITUDE_COMPENSATION: "set_altitude_compensation",
+    CONF_AMBIENT_PRESSURE_COMPENSATION: "set_ambient_pressure_compensation",
+}
+
+
+def final_validate(config):
+    model = config[CONF_MODEL]
+    if CONF_ACCELERATION_MODE in config and model in {
+        MODEL_SEN50,
+        MODEL_SEN62,
+        MODEL_SEN63C,
+        MODEL_SEN65,
+        MODEL_SEN66,
+        MODEL_SEN68,
+        MODEL_SEN69C,
+    }:
+        raise cv.Invalid(f"Model {model} does not support '{CONF_ACCELERATION_MODE}'.")
+    if CONF_AUTO_CLEANING_INTERVAL in config and model in {
+        MODEL_SEN62,
+        MODEL_SEN63C,
+        MODEL_SEN65,
+        MODEL_SEN66,
+        MODEL_SEN68,
+        MODEL_SEN69C,
+    }:
+        raise cv.Invalid(
+            f"'Model' {model} does not support '{CONF_AUTO_CLEANING_INTERVAL}'."
+        )
+    if CONF_STORE_BASELINE in config and model in {
+        MODEL_SEN50,
+        MODEL_SEN62,
+        MODEL_SEN63C,
+    }:
+        raise cv.Invalid(f"Model {model} does not support '{CONF_STORE_BASELINE}'.")
+    if CONF_TEMPERATURE_COMPENSATION in config and model in {MODEL_SEN50}:
+        raise cv.Invalid(
+            f"Model {model} does not support '{CONF_TEMPERATURE_COMPENSATION}'."
+        )
+    if CONF_VOC in config and model in {MODEL_SEN50, MODEL_SEN62, MODEL_SEN63C}:
+        raise cv.Invalid(f"Model {model} does not support '{CONF_VOC}'.")
+    if CONF_NOX in config and model in {
+        MODEL_SEN50,
+        MODEL_SEN54,
+        MODEL_SEN62,
+        MODEL_SEN63C,
+    }:
+        raise cv.Invalid(f"Model {model} does not support '{CONF_NOX}'.")
+    if CONF_CO2 in config and model in {
+        MODEL_SEN50,
+        MODEL_SEN54,
+        MODEL_SEN55,
+        MODEL_SEN62,
+        MODEL_SEN65,
+        MODEL_SEN68,
+    }:
+        raise cv.Invalid(f"Model {model} does not support '{CONF_CO2}'.")
+    if CONF_HCHO in config and model in {
+        MODEL_SEN50,
+        MODEL_SEN54,
+        MODEL_SEN55,
+        MODEL_SEN62,
+        MODEL_SEN63C,
+        MODEL_SEN65,
+        MODEL_SEN66,
+    }:
+        raise cv.Invalid(f"Model {model} does not support '{CONF_HCHO}'.")
+    if CONF_TEMPERATURE in config and model in {MODEL_SEN50}:
+        raise cv.Invalid(f"Model {model} does not support '{CONF_TEMPERATURE}'.")
+    if CONF_HUMIDITY in config and model in {MODEL_SEN50}:
+        raise cv.Invalid(f"Model {model} does not support '{CONF_HUMIDITY}'.")
+    i2c.final_validate_device_schema("sen5x", max_frequency="100kHz")(config)
+
+
+FINAL_VALIDATE_SCHEMA = final_validate
 
 
 async def to_code(config):
@@ -256,18 +412,67 @@ async def to_code(config):
                 cfg[CONF_TIME_CONSTANT],
             )
         )
+    if CONF_CO2 in config:
+        for key, funcName in CO2_SETTING_MAP.items():
+            if key in config[CONF_CO2]:
+                cg.add(getattr(var, funcName)(config[CONF_CO2][key]))
+            if CONF_AMBIENT_PRESSURE_COMPENSATION_SOURCE in config[CONF_CO2]:
+                sens = await cg.get_variable(
+                    config[CONF_CO2][CONF_AMBIENT_PRESSURE_COMPENSATION_SOURCE]
+                )
+                cg.add(var.set_ambient_pressure_compensation_source(sens))
 
 
-SEN5X_ACTION_SCHEMA = maybe_simple_id(
+SEN5X_ACTION_SCHEMA = maybe_simple_id({cv.GenerateID(): cv.use_id(SEN5XComponent)})
+
+
+@automation.register_action(
+    "sen5x.start_fan_cleaning", StartFanCleaningAction, SEN5X_ACTION_SCHEMA
+)
+async def sen5x_fan_to_code(config, action_id, template_arg, args):
+    var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
+    return var
+
+
+@automation.register_action(
+    "sen5x.activate_heater", ActivateHeaterAction, SEN5X_ACTION_SCHEMA
+)
+async def sen5x_ah_to_code(config, action_id, template_arg, args):
+    var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
+    return var
+
+
+SEN5X_VALUE_ACTION_SCHEMA = maybe_simple_id(
     {
-        cv.Required(CONF_ID): cv.use_id(SEN5XComponent),
+        cv.GenerateID(): cv.use_id(SEN5XComponent),
+        cv.Required(CONF_VALUE): cv.templatable(cv.positive_int),
     }
 )
 
 
 @automation.register_action(
-    "sen5x.start_fan_autoclean", StartFanAction, SEN5X_ACTION_SCHEMA
+    "sen5x.perform_forced_co2_calibration",
+    PerformForcedCo2CalibrationAction,
+    SEN5X_VALUE_ACTION_SCHEMA,
 )
-async def sen54_fan_to_code(config, action_id, template_arg, args):
-    paren = await cg.get_variable(config[CONF_ID])
-    return cg.new_Pvariable(action_id, template_arg, paren)
+async def sen5x_pfcc_to_code(config, action_id, template_arg, args):
+    var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
+    template_ = await cg.templatable(config[CONF_VALUE], args, cg.uint16)
+    cg.add(var.set_value(template_))
+    return var
+
+
+@automation.register_action(
+    "sen5x.set_ambient_pressure_compensation",
+    SetAmbientPressureCompensationAction,
+    SEN5X_VALUE_ACTION_SCHEMA,
+)
+async def sen5x_saph_to_code(config, action_id, template_arg, args):
+    var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
+    template_ = await cg.templatable(config[CONF_VALUE], args, cg.uint16)
+    cg.add(var.set_value(template_))
+    return var

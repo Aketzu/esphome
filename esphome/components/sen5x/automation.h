@@ -7,14 +7,38 @@
 namespace esphome {
 namespace sen5x {
 
-template<typename... Ts> class StartFanAction : public Action<Ts...> {
+template<typename... Ts>
+class SetAmbientPressureCompensationAction : public Action<Ts...>, public Parented<SEN5XComponent> {
  public:
-  explicit StartFanAction(SEN5XComponent *sen5x) : sen5x_(sen5x) {}
-
-  void play(const Ts &...x) override { this->sen5x_->start_fan_cleaning(); }
+  void play(const Ts &...x) override {
+    auto value = this->value_.value(x...);
+    this->parent_->set_ambient_pressure_compensation(value);
+  }
 
  protected:
-  SEN5XComponent *sen5x_;
+  TEMPLATABLE_VALUE(uint16_t, value)
+};
+
+template<typename... Ts>
+class PerformForcedCo2CalibrationAction : public Action<Ts...>, public Parented<SEN5XComponent> {
+ public:
+  void play(const Ts &...x) override {
+    auto value = this->value_.value(x...);
+    this->parent_->perform_forced_co2_calibration(value);
+  }
+
+ protected:
+  TEMPLATABLE_VALUE(uint16_t, value)
+};
+
+template<typename... Ts> class StartFanCleaningAction : public Action<Ts...>, public Parented<SEN5XComponent> {
+ public:
+  void play(const Ts &...x) override { this->parent_->start_fan_cleaning(); }
+};
+
+template<typename... Ts> class ActivateHeaterAction : public Action<Ts...>, public Parented<SEN5XComponent> {
+ public:
+  void play(const Ts &...x) override { this->parent_->activate_heater(); }
 };
 
 }  // namespace sen5x
