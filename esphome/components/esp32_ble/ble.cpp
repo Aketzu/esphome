@@ -37,7 +37,10 @@ static const char *const TAG = "esp32_ble";
 #define GAP_SCAN_COMPLETE_EVENTS \
   case ESP_GAP_BLE_SCAN_PARAM_SET_COMPLETE_EVT: \
   case ESP_GAP_BLE_SCAN_START_COMPLETE_EVT: \
-  case ESP_GAP_BLE_SCAN_STOP_COMPLETE_EVT
+  case ESP_GAP_BLE_SCAN_STOP_COMPLETE_EVT: \
+  case ESP_GAP_BLE_SET_EXT_SCAN_PARAMS_COMPLETE_EVT: \
+  case ESP_GAP_BLE_EXT_SCAN_START_COMPLETE_EVT: \
+  case ESP_GAP_BLE_EXT_SCAN_STOP_COMPLETE_EVT
 
 #define GAP_ADV_COMPLETE_EVENTS \
   case ESP_GAP_BLE_ADV_DATA_SET_COMPLETE_EVT: \
@@ -438,6 +441,7 @@ void ESP32BLE::loop() {
         esp_gap_ble_cb_event_t gap_event = ble_event->event_.gap.gap_event;
         switch (gap_event) {
           case ESP_GAP_BLE_SCAN_RESULT_EVT:
+          case ESP_GAP_BLE_EXT_ADV_REPORT_EVT:
 #ifdef ESPHOME_ESP32_BLE_GAP_SCAN_EVENT_HANDLER_COUNT
             // Use the new scan event handler - no memcpy!
             for (auto *scan_handler : this->gap_scan_event_handlers_) {
@@ -568,6 +572,7 @@ void ESP32BLE::gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_pa
     // Queue GAP events that components need to handle
     // Scanning events - used by esp32_ble_tracker
     case ESP_GAP_BLE_SCAN_RESULT_EVT:
+    case ESP_GAP_BLE_EXT_ADV_REPORT_EVT:
     GAP_SCAN_COMPLETE_EVENTS:
     // Advertising events - used by esp32_ble_beacon and esp32_ble server
     GAP_ADV_COMPLETE_EVENTS:

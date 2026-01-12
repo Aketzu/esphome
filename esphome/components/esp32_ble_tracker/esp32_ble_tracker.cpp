@@ -227,17 +227,37 @@ void ESP32BLETracker::start_scan_(bool first) {
 #ifdef USE_ESP32_BLE_DEVICE
   this->already_discovered_.clear();
 #endif
-  this->scan_params_.scan_type = this->scan_active_ ? BLE_SCAN_TYPE_ACTIVE : BLE_SCAN_TYPE_PASSIVE;
-  this->scan_params_.own_addr_type = BLE_ADDR_TYPE_PUBLIC;
-  this->scan_params_.scan_filter_policy = BLE_SCAN_FILTER_ALLOW_ALL;
-  this->scan_params_.scan_interval = this->scan_interval_;
-  this->scan_params_.scan_window = this->scan_window_;
 
   // Start timeout monitoring in loop() instead of using scheduler
   // This prevents false reboots when the loop is blocked
   this->scan_start_time_ = App.get_loop_component_start_time();
   this->scan_timeout_state_ = ScanTimeoutState::MONITORING;
+  // #ifdef BT_BLE_50_EXTEND_ADV_EN
+  ESP_LOGD(TAG, "Starting scan with BLE 5 extended scan parameters.");
+  this->scan_params_.own_addr_type = BLE_ADDR_TYPE_PUBLIC;
+  this->scan_params_.filter_policy = BLE_SCAN_FILTER_ALLOW_ALL;
+  this->scan_params_.scan_duplicate = BLE_SCAN_DUPLICATE_ENABLE,
+  this->scan_params_.cfg_mask = ESP_BLE_GAP_EXT_SCAN_CFG_UNCODE_MASK | ESP_BLE_GAP_EXT_SCAN_CFG_CODE_MASK;
+  this->scan_params_.uncoded_cfg = {BLE_SCAN_TYPE_ACTIVE, 40, 40};
+  this->scan_params_.coded_cfg = {BLE_SCAN_TYPE_ACTIVE, 40, 40};
 
+  esp_err_t err = esp_ble_gap_set_ext_scan_params(&this->scan_params_);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "esp_ble_gap_set_ext_scan_params failed: %d", err);
+    return;
+  }
+  err = esp_ble_gap_start_ext_scan(0, 0);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "esp_ble_gap_start_ext_scanning failed: %d", err);
+    return;
+  }
+#if 0
+  ESP_LOGD(TAG, "Starting scan with BLE standard scan parameters.");
+  this->scan_params_.scan_type = this->scan_active_ ? BLE_SCAN_TYPE_ACTIVE : BLE_SCAN_TYPE_PASSIVE;
+  this->scan_params_.own_addr_type = BLE_ADDR_TYPE_PUBLIC;
+  this->scan_params_.scan_filter_policy = BLE_SCAN_FILTER_ALLOW_ALL;
+  this->scan_params_.scan_interval = this->scan_interval_;
+  this->scan_params_.scan_window = this->scan_window_;
   esp_err_t err = esp_ble_gap_set_scan_params(&this->scan_params_);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "esp_ble_gap_set_scan_params failed: %d", err);
@@ -248,6 +268,7 @@ void ESP32BLETracker::start_scan_(bool first) {
     ESP_LOGE(TAG, "esp_ble_gap_start_scanning failed: %d", err);
     return;
   }
+#endif
 }
 
 void ESP32BLETracker::register_client(ESPBTClient *client) {

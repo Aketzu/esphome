@@ -366,7 +366,11 @@ class ESP32BLETracker : public Component,
 
   // Group 2: Structs (aligned to 4 bytes)
   /// A structure holding the ESP BLE scan parameters.
+  // #ifdef BT_BLE_50_EXTEND_ADV_EN
+  esp_ble_ext_scan_params_t scan_params_;
+#if 0
   esp_ble_scan_params_t scan_params_;
+#endif
   ClientStateCounts client_state_counts_;
 
   // Group 3: 4-byte types

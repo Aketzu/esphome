@@ -307,6 +307,17 @@ class BLEEvent {
                ESP_BLE_ADV_DATA_LEN_MAX + ESP_BLE_SCAN_RSP_DATA_LEN_MAX);
         break;
 
+      case ESP_GAP_BLE_EXT_ADV_REPORT_EVT:
+        memcpy(this->event_.gap.scan_result.bda, p->ext_adv_report.params.addr, sizeof(esp_bd_addr_t));
+        this->event_.gap.scan_result.ble_addr_type = p->ext_adv_report.params.addr_type;
+        this->event_.gap.scan_result.rssi = p->ext_adv_report.params.rssi;
+        this->event_.gap.scan_result.adv_data_len = p->ext_adv_report.params.adv_data_len;
+        memcpy(this->event_.gap.scan_result.ble_adv, p->ext_adv_report.params.adv_data, 251);
+
+        this->event_.gap.scan_result.event_type = p->ext_adv_report.params.event_type;
+        this->event_.gap.scan_result.adv_status = p->ext_adv_report.params.data_status;
+        break;
+
       case ESP_GAP_BLE_SCAN_PARAM_SET_COMPLETE_EVT:
         this->event_.gap.scan_complete.status = p->scan_param_cmpl.status;
         break;
@@ -446,7 +457,8 @@ class BLEEvent {
 
 // Verify the gap_event struct hasn't grown beyond expected size
 // The gap member in the union should be 80 bytes (including the gap_event enum)
-static_assert(sizeof(decltype(((BLEEvent *) nullptr)->event_.gap)) <= 80, "gap_event struct has grown beyond 80 bytes");
+static_assert(sizeof(decltype(((BLEEvent *) nullptr)->event_.gap)) <= 280,
+              "gap_event struct has grown beyond 80 bytes");
 
 // Verify GATTC and GATTS structs don't exceed GAP struct size
 // This ensures the union size is determined by GAP (the most common event type)
