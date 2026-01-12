@@ -16,6 +16,14 @@ struct RuuviParseResult {
   optional<float> acceleration_x;
   optional<float> acceleration_y;
   optional<float> acceleration_z;
+  optional<float> pm1;
+  optional<float> pm2;
+  optional<float> pm4;
+  optional<float> pm10;
+  optional<float> co2;
+  optional<float> voc;
+  optional<float> nox;
+  optional<float> lux;
   optional<float> battery_voltage;
   optional<float> tx_power;
   optional<float> movement_counter;
