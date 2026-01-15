@@ -189,7 +189,7 @@ void SEN5XComponent::internal_setup_(Sen5xSetupStates state) {
       this->set_timeout(20, [this]() { this->internal_setup_(SEN5X_SM_SET_VOCB); });
       break;
     case SEN5X_SM_SET_VOCB:
-      if (this->voc_sensor_ && this->store_baseline_) {
+      if (this->store_baseline_) {
         // Hash with config hash, version, and serial number, ensures the baseline storage is cleared after OTA
         // Serial numbers are unique to each sensor, so multiple sensors can be used without conflict
 #if ESPHOME_VERSION_CODE >= VERSION_CODE(2026, 1, 0)
@@ -203,13 +203,12 @@ void SEN5XComponent::internal_setup_(Sen5xSetupStates state) {
         this->last_store_time_ = App.get_loop_component_start_time();
 
         if (this->pref_.load(&state)) {
-          if (!this->write_command(CMD_VOC_ALGORITHM_STATE, state, 4)) {
-            ESP_LOGE(TAG, ESP_LOG_MSG_COMM_FAIL);
-            this->set_timeout(20, [this]() { this->internal_setup_(SEN5X_SM_SET_ACI); });
-            return;
+          if (this->write_command(CMD_VOC_ALGORITHM_STATE, state, 4)) {
+            ESP_LOGV(TAG, "Loaded VOC baseline from flash");
           }
         }
       }
+      this->set_timeout(20, [this]() { this->internal_setup_(SEN5X_SM_SET_ACI); });
       break;
     case SEN5X_SM_SET_ACI:
       if (this->auto_cleaning_interval_.has_value()) {

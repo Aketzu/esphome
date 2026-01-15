@@ -190,6 +190,9 @@ CONFIG_SCHEMA = (
                     cv.Optional(CONF_TIME_CONSTANT, default=0): cv.int_range(
                         min=0, max=65535
                     ),
+                    cv.Optional(CONF_SLOT, default=0): cv.templatable(
+                        cv.int_range(0, 4)
+                    ),
                 }
             ),
             cv.Optional(CONF_TEMPERATURE_ACCELERATION): cv.Schema(
