@@ -189,7 +189,6 @@ void SEN5XComponent::internal_setup_(Sen5xSetupStates state) {
       this->set_timeout(20, [this]() { this->internal_setup_(SEN5X_SM_SET_VOCB); });
       break;
     case SEN5X_SM_SET_VOCB:
-      this->internal_setup_(SEN5X_SM_SET_ACI);
       if (this->voc_sensor_ && this->store_baseline_) {
         // Hash with config hash, version, and serial number, ensures the baseline storage is cleared after OTA
         // Serial numbers are unique to each sensor, so multiple sensors can be used without conflict
@@ -198,32 +197,19 @@ void SEN5XComponent::internal_setup_(Sen5xSetupStates state) {
 #else
         uint32_t hash = fnv1_hash(App.get_compilation_time_ref() + this->serial_number_);
 #endif
-        this->pref_ = global_preferences->make_preference<Sen5xBaselines>(hash, true);
+        this->pref_ = global_preferences->make_preference<uint16_t[4]>(hash, true);
 
-        if (this->pref_.load(&this->voc_baselines_storage_)) {
-          ESP_LOGV(TAG, "Loaded VOC baseline state0: 0x%04" PRIX32 ", state1: 0x%04" PRIX32,
-                   this->voc_baselines_storage_.state0, this->voc_baselines_storage_.state1);
-        }
+        uint16_t state[4];
+        this->last_store_time_ = App.get_loop_component_start_time();
 
-        // Initialize storage timestamp
-        this->seconds_since_last_store_ = 0;
-
-        if (this->voc_baselines_storage_.state0 > 0 && this->voc_baselines_storage_.state1 > 0) {
-          ESP_LOGV(TAG, "Restoring VOC baseline from save state0: 0x%04" PRIX32 ", state1: 0x%04" PRIX32,
-                   this->voc_baselines_storage_.state0, this->voc_baselines_storage_.state1);
-          uint16_t states[4];
-
-          states[0] = voc_baselines_storage_.state0 >> 16;
-          states[1] = voc_baselines_storage_.state0 & 0xFFFF;
-          states[2] = voc_baselines_storage_.state1 >> 16;
-          states[3] = voc_baselines_storage_.state1 & 0xFFFF;
-
-          if (!this->write_command(CMD_VOC_ALGORITHM_STATE, states, 4)) {
+        if (this->pref_.load(&state)) {
+          if (!this->write_command(CMD_VOC_ALGORITHM_STATE, state, 4)) {
             ESP_LOGE(TAG, ESP_LOG_MSG_COMM_FAIL);
+            this->set_timeout(20, [this]() { this->internal_setup_(SEN5X_SM_SET_ACI); });
+            return;
           }
         }
       }
-      this->set_timeout(20, [this]() { this->internal_setup_(SEN5X_SM_SET_ACI); });
       break;
     case SEN5X_SM_SET_ACI:
       if (this->auto_cleaning_interval_.has_value()) {
@@ -418,36 +404,6 @@ void SEN5XComponent::update() {
   if (!this->initialized_ || !this->running_)
     return;
 
-  // Store baselines after defined interval or if the difference between current and stored baseline becomes too
-  // much
-  if (this->voc_sensor_ && this->store_baseline_ &&
-      this->seconds_since_last_store_ > SHORTEST_BASELINE_STORE_INTERVAL) {
-    if (this->write_command(CMD_VOC_ALGORITHM_STATE)) {
-      // run it a bit later to avoid adding a delay here
-      this->set_timeout(550, [this]() {
-        uint16_t states[4];
-        if (this->read_data(states, 4)) {
-          uint32_t state0 = states[0] << 16 | states[1];
-          uint32_t state1 = states[2] << 16 | states[3];
-          if ((uint32_t) std::abs(static_cast<int32_t>(this->voc_baselines_storage_.state0 - state0)) >
-                  MAXIMUM_STORAGE_DIFF ||
-              (uint32_t) std::abs(static_cast<int32_t>(this->voc_baselines_storage_.state1 - state1)) >
-                  MAXIMUM_STORAGE_DIFF) {
-            this->seconds_since_last_store_ = 0;
-            this->voc_baselines_storage_.state0 = state0;
-            this->voc_baselines_storage_.state1 = state1;
-
-            if (this->pref_.save(&this->voc_baselines_storage_)) {
-              ESP_LOGI(TAG, "Stored VOC baseline state0: 0x%04" PRIX32 ", state1: 0x%04" PRIX32,
-                       this->voc_baselines_storage_.state0, this->voc_baselines_storage_.state1);
-            } else {
-              ESP_LOGE(TAG, "Could not store VOC baselines");
-            }
-          }
-        }
-      });
-    }
-  }
   // do not read measured values if we are not running
   if (!this->running_) {
     return;
